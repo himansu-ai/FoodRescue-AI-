@@ -1,0 +1,28 @@
+services:
+  - type: web
+    name: foodrescue-ai-service
+    runtime: python
+    rootDir: ai_service
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn main:app --host 0.0.0.0 --port $PORT
+    envVars:
+      - key: ALLOWED_ORIGINS
+        value: https://your-foodrescue-frontend.vercel.app
+
+  - type: web
+    name: foodrescue-django-backend
+    runtime: python
+    rootDir: backend
+    buildCommand: pip install -r requirements.txt && python manage.py collectstatic --noinput
+    startCommand: python manage.py migrate && daphne -b 0.0.0.0 -p $PORT foodrescue_backend.asgi:application
+    envVars:
+      - key: DJANGO_DEBUG
+        value: "False"
+      - key: DJANGO_ALLOWED_HOSTS
+        value: ".onrender.com"
+      - key: DB_ENGINE
+        value: mysql
+      - key: FASTAPI_URL
+        sync: false
+      - key: CORS_ALLOWED_ORIGINS
+        sync: false
