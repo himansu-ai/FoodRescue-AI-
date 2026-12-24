@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Crosshair, MapPin, MessageSquare, Sparkles } from "lucide-react";
+import { ClipboardList, Crosshair, HeartHandshake, MapPin, MessageSquare, PackageCheck, Sparkles, Truck } from "lucide-react";
 import api, { WS_BASE, googleMapsNavUrl } from "../api/client";
 import { useAuth } from "../context/AuthContext";
 import LiveMap from "../components/LiveMap";
@@ -104,22 +104,34 @@ export default function NgoDashboard() {
     setFeedback({ delivery: "", rating: 5, comment: "", feedback_type: "rating" });
   };
 
+  const activeDeliveries = deliveries.filter((delivery) =>
+    ["assigned", "heading_to_pickup", "picked_up", "in_transit"].includes(delivery.status)
+  );
+  const pendingRequests = requests.filter((request) => request.status === "pending").length;
+
   return (
-    <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8">
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <span className="text-xs font-bold uppercase tracking-wider text-sky-600">NGO Dashboard</span>
-          <h1 className="text-2xl font-extrabold text-slate-900">
-            {profile?.organization_name || user?.full_name}
-          </h1>
-          <p className="text-xs text-slate-500">
-            Current Requirement: <strong>{profile?.required_quantity}</strong> packets • Received:{" "}
-            <strong>{profile?.total_received_packets}</strong> packets
-          </p>
+    <div className="dashboard-shell">
+      <div className="dashboard-hero">
+        <div className="absolute -right-8 -top-20 h-56 w-56 rounded-full bg-sky-300/20 blur-3xl" />
+        <div className="relative flex flex-wrap items-center justify-between gap-5">
+          <div>
+            <span className="text-xs font-bold uppercase tracking-[0.2em] text-sky-200">NGO workspace</span>
+            <h1 className="mt-2 text-3xl font-extrabold tracking-tight sm:text-4xl">
+              {profile?.organization_name || user?.full_name}
+            </h1>
+            <p className="mt-2 text-sm text-white/75">Find nearby food and keep incoming rescues on track.</p>
+          </div>
+          <button onClick={shareExactLocation} className="inline-flex items-center gap-2 rounded-xl border border-white/25 bg-white/10 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-white/20">
+            <Crosshair className="h-4 w-4" /> Share location
+          </button>
         </div>
-        <button onClick={shareExactLocation} className="btn-primary !bg-sky-600 hover:!bg-sky-700">
-          <Crosshair className="h-4 w-4" /> Share My Exact Location
-        </button>
+      </div>
+
+      <div className="mt-5 grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <NgoKpi label="Packets needed" value={profile?.required_quantity || 0} icon={ClipboardList} />
+        <NgoKpi label="Packets received" value={profile?.total_received_packets || 0} icon={PackageCheck} />
+        <NgoKpi label="Pending requests" value={pendingRequests} icon={HeartHandshake} />
+        <NgoKpi label="Active deliveries" value={activeDeliveries.length} icon={Truck} />
       </div>
 
       {banner && (
@@ -128,7 +140,7 @@ export default function NgoDashboard() {
         </div>
       )}
 
-      <div className="mt-6 flex flex-wrap gap-2 border-b border-slate-200 pb-3">
+      <div className="mt-6 flex flex-wrap gap-2 rounded-2xl bg-slate-100 p-1.5">
         {[
           { id: "recommendations", label: `AI Recommendations (${recommendations.length})` },
           { id: "deliveries", label: `Live Tracking (${deliveries.length})` },
@@ -139,7 +151,7 @@ export default function NgoDashboard() {
             key={t.id}
             onClick={() => setTab(t.id)}
             className={`rounded-xl px-4 py-2 text-sm font-semibold transition ${
-              tab === t.id ? "bg-sky-600 text-white" : "bg-white text-slate-600 hover:bg-slate-100"
+              tab === t.id ? "bg-white text-slate-900 shadow-sm" : "text-slate-600 hover:bg-white/70"
             }`}
           >
             {t.label}
@@ -169,7 +181,6 @@ export default function NgoDashboard() {
                     <div>{match.distance_km} km • ~{match.estimated_eta_minutes}m</div>
                   </div>
                 </div>
-                <p className="mt-3 rounded-xl bg-slate-50 p-3 text-xs text-slate-700">{match.reason}</p>
                 <div className="mt-4 flex items-center justify-between">
                   <span className="text-xs text-amber-700">Safe for {donation.minutes_remaining} min</span>
                   <button onClick={() => requestFood(donation.id)} className="btn-primary !py-2 !text-xs">
@@ -294,6 +305,18 @@ export default function NgoDashboard() {
           <button type="submit" className="btn-primary">Submit Feedback</button>
         </form>
       )}
+    </div>
+  );
+}
+
+function NgoKpi({ label, value, icon: Icon }) {
+  return (
+    <div className="card flex items-center gap-3 p-4">
+      <div className="rounded-xl bg-sky-50 p-2.5 text-sky-700"><Icon className="h-5 w-5" /></div>
+      <div>
+        <div className="text-2xl font-extrabold text-slate-900">{value}</div>
+        <div className="text-xs font-medium text-slate-500">{label}</div>
+      </div>
     </div>
   );
 }

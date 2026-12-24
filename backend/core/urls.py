@@ -7,7 +7,11 @@ urlpatterns = [
     path("public/overview/", views.public_overview),
     # Auth
     path("auth/register/", views.register_view),
+    path("auth/verify-email/", views.verify_email_view),
+    path("auth/resend-verification/", views.resend_verification_view),
     path("auth/login/", views.LoginView.as_view()),
+    path("auth/forgot-password/", views.forgot_password_view),
+    path("auth/reset-password/", views.reset_password_view),
     path("auth/refresh/", TokenRefreshView.as_view()),
     path("auth/me/", views.me_view),
     # Donations & AI Matching
@@ -40,5 +44,6 @@ urlpatterns = [
     # Admin
     path("admin/analytics/", views.admin_analytics_view),
     path("admin/users/", views.admin_users_view),
+    path("admin/users/<int:pk>/", views.admin_update_user_view),
     path("admin/users/<int:pk>/verify/", views.admin_verify_user_view),
 ]

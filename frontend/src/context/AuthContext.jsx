@@ -50,11 +50,14 @@ export function AuthProvider({ children }) {
 
   const register = async (payload) => {
     const res = await api.post("/auth/register/", payload);
-    localStorage.setItem("fr_access", res.data.access);
-    localStorage.setItem("fr_refresh", res.data.refresh);
-    localStorage.setItem("fr_user", JSON.stringify(res.data.user));
-    setUser(res.data.user);
-    return res.data.user;
+    if (res.data?.access && res.data?.user) {
+      localStorage.setItem("fr_access", res.data.access);
+      localStorage.setItem("fr_refresh", res.data.refresh);
+      localStorage.setItem("fr_user", JSON.stringify(res.data.user));
+      setUser(res.data.user);
+      return res.data.user;
+    }
+    return res.data;
   };
 
   const logout = () => {

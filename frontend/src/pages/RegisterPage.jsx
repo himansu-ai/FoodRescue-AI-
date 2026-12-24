@@ -1,7 +1,8 @@
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { Crosshair, UserPlus } from "lucide-react";
+import { CheckCircle2, Crosshair, Mail, UserPlus } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
+import api from "../api/client";
 
 const DASHBOARD_PATH = {
   donor: "/donor",
@@ -34,6 +35,9 @@ export default function RegisterPage() {
   });
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const [verificationEmail, setVerificationEmail] = useState("");
+  const [resendMessage, setResendMessage] = useState("");
+  const [resending, setResending] = useState(false);
 
   const setField = (k, v) => setForm((f) => ({ ...f, [k]: v }));
 
@@ -50,11 +54,15 @@ export default function RegisterPage() {
     setError("");
     setSubmitting(true);
     try {
-      const user = await register({
+      const result = await register({
         ...form,
         preferred_categories: ["all"],
       });
-      navigate(DASHBOARD_PATH[user.role] || "/");
+      if (result?.requires_email_verification) {
+        setVerificationEmail(result.email || form.email);
+      } else {
+        navigate(DASHBOARD_PATH[result.role] || "/");
+      }
     } catch (err) {
       const data = err.response?.data;
       const firstErr =
@@ -64,6 +72,56 @@ export default function RegisterPage() {
       setSubmitting(false);
     }
   };
+
+  const handleResend = async () => {
+    setResending(true);
+    setResendMessage("");
+    try {
+      const res = await api.post("/auth/resend-verification/", { email: verificationEmail });
+      setResendMessage(
+        res.data?.detail || "A new verification link has been sent to your email."
+      );
+    } catch {
+      setResendMessage("Could not resend right now. Please try again.");
+    } finally {
+      setResending(false);
+    }
+  };
+
+  if (verificationEmail) {
+    return (
+      <div className="mx-auto flex min-h-[70vh] max-w-md items-center px-4 py-12">
+        <div className="card w-full p-8 text-center">
+          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-emerald-100 text-emerald-700">
+            <CheckCircle2 className="h-6 w-6" />
+          </div>
+          <h1 className="mt-4 text-2xl font-extrabold text-slate-900">Verify Your Email</h1>
+          <p className="mt-2 text-sm text-slate-600">
+            We sent a verification link to{" "}
+            <span className="font-semibold text-slate-900">{verificationEmail}</span>. Click the
+            link within 1 hour to activate your account before signing in.
+          </p>
+          <div className="mt-6 space-y-3">
+            <button
+              type="button"
+              onClick={handleResend}
+              disabled={resending}
+              className="btn-secondary w-full !py-2.5"
+            >
+              <Mail className="h-4 w-4" />
+              {resending ? "Sending..." : "Resend Verification Email"}
+            </button>
+            {resendMessage && (
+              <p className="text-xs font-medium text-emerald-700">{resendMessage}</p>
+            )}
+            <Link to="/login" className="btn-primary w-full !py-3">
+              Go to Sign In
+            </Link>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="mx-auto max-w-2xl px-4 py-10">

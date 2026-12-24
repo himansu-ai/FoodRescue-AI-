@@ -18,6 +18,7 @@ class User(AbstractUser):
     email = models.EmailField(unique=True)
     phone = models.CharField(max_length=20, blank=True, default="")
     role = models.CharField(max_length=20, choices=ROLE_CHOICES, default="donor")
+    is_email_verified = models.BooleanField(default=True)
     is_verified = models.BooleanField(default=False)
 
     REQUIRED_FIELDS = ["email", "full_name"]

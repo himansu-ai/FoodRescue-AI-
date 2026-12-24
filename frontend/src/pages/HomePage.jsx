@@ -4,7 +4,10 @@ import {
   ArrowRight,
   Brain,
   Clock,
+  LifeBuoy,
+  Mail,
   MapPin,
+  MessageCircle,
   Navigation,
   ShieldCheck,
   Sparkles,
@@ -12,8 +15,12 @@ import {
   Utensils,
 } from "lucide-react";
 import api from "../api/client";
+import { useAuth } from "../context/AuthContext";
+
+const SUPPORT_EMAIL = "foodsecure@help.in";
 
 export default function HomePage() {
+  const { user } = useAuth();
   const [stats, setStats] = useState({
     total_donors: 0,
     total_ngos: 0,
@@ -23,10 +30,54 @@ export default function HomePage() {
     completed_deliveries: 0,
     total_meals_rescued: 0,
   });
+  const [supportForm, setSupportForm] = useState({
+    name: "",
+    email: "",
+    role: "",
+    field: "",
+    correction: "",
+    details: "",
+  });
+
+  useEffect(() => {
+    if (user) {
+      setSupportForm((current) => ({
+        ...current,
+        name: current.name || user.full_name || "",
+        email: current.email || user.email || "",
+        role: current.role || (["donor", "ngo", "volunteer"].includes(user.role) ? user.role : ""),
+      }));
+    }
+  }, [user]);
 
   useEffect(() => {
     api.get("/public/overview/").then((r) => setStats(r.data)).catch(() => {});
   }, []);
+
+  const updateSupportForm = (event) => {
+    const { name, value } = event.target;
+    setSupportForm((current) => ({ ...current, [name]: value }));
+  };
+
+  const sendCorrectionRequest = (event) => {
+    event.preventDefault();
+    const subject = `FoodRescue profile correction request - ${supportForm.role}`;
+    const body = [
+      "Hello FoodRescue Support,",
+      "",
+      "I would like to request a correction to my account information.",
+      "",
+      `Name: ${supportForm.name}`,
+      `Registered email: ${supportForm.email}`,
+      `Account type: ${supportForm.role}`,
+      `Information to update: ${supportForm.field}`,
+      `Correct information: ${supportForm.correction}`,
+      "",
+      "Additional details:",
+      supportForm.details || "None",
+    ].join("\n");
+    window.location.href = `mailto:${SUPPORT_EMAIL}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+  };
 
   return (
     <div>
@@ -155,6 +206,107 @@ export default function HomePage() {
               </div>
             ))}
           </div>
+        </div>
+      </section>
+
+      <section id="help-support" className="mx-auto max-w-7xl px-4 py-16 sm:px-6 lg:px-8">
+        <div className="grid gap-8 lg:grid-cols-12">
+          <div className="lg:col-span-5">
+            <div className="inline-flex h-12 w-12 items-center justify-center rounded-2xl bg-brand-50 text-brand-700">
+              <LifeBuoy className="h-6 w-6" />
+            </div>
+            <h2 className="mt-4 text-3xl font-extrabold tracking-tight text-slate-900">
+              Need a hand?
+            </h2>
+            <p className="mt-3 text-slate-600">
+              Donors, NGOs, and volunteers can contact our support team for help using FoodRescue or
+              correcting account details entered during registration.
+            </p>
+            <a
+              href={`mailto:${SUPPORT_EMAIL}?subject=${encodeURIComponent("FoodRescue help request")}`}
+              className="mt-5 inline-flex items-center gap-2 rounded-xl border border-brand-200 bg-white px-4 py-3 text-sm font-semibold text-brand-800 transition hover:bg-brand-50"
+            >
+              <MessageCircle className="h-4 w-4" />
+              Email support: {SUPPORT_EMAIL}
+            </a>
+            <p className="mt-3 text-xs text-slate-500">
+              Email support is not live chat. Your email app will open so you can send your message.
+            </p>
+          </div>
+
+          <form onSubmit={sendCorrectionRequest} className="card p-6 lg:col-span-7">
+            <div className="flex items-start gap-3">
+              <div className="mt-0.5 rounded-xl bg-amber-50 p-2 text-amber-700">
+                <Mail className="h-5 w-5" />
+              </div>
+              <div>
+                <h3 className="text-lg font-bold text-slate-900">Request an account correction</h3>
+                <p className="mt-1 text-sm text-slate-600">
+                  Tell us which profile information needs fixing. We’ll prepare an email for you to review and send.
+                </p>
+              </div>
+            </div>
+
+            <div className="mt-5 grid gap-4 sm:grid-cols-2">
+              <label>
+                <span className="label">Your name</span>
+                <input className="input" name="name" value={supportForm.name} onChange={updateSupportForm} required />
+              </label>
+              <label>
+                <span className="label">Registered email</span>
+                <input
+                  className="input"
+                  name="email"
+                  type="email"
+                  value={supportForm.email}
+                  onChange={updateSupportForm}
+                  required
+                />
+              </label>
+              <label>
+                <span className="label">Account type</span>
+                <select className="input" name="role" value={supportForm.role} onChange={updateSupportForm} required>
+                  <option value="">Select your role</option>
+                  <option value="donor">Donor</option>
+                  <option value="ngo">NGO</option>
+                  <option value="volunteer">Volunteer</option>
+                </select>
+              </label>
+              <label>
+                <span className="label">Information to update</span>
+                <input
+                  className="input"
+                  name="field"
+                  value={supportForm.field}
+                  onChange={updateSupportForm}
+                  placeholder="For example: organization name or phone"
+                  required
+                />
+              </label>
+              <label className="sm:col-span-2">
+                <span className="label">Correct information</span>
+                <input
+                  className="input"
+                  name="correction"
+                  value={supportForm.correction}
+                  onChange={updateSupportForm}
+                  required
+                />
+              </label>
+              <label className="sm:col-span-2">
+                <span className="label">Additional details (optional)</span>
+                <textarea
+                  className="input min-h-24"
+                  name="details"
+                  value={supportForm.details}
+                  onChange={updateSupportForm}
+                />
+              </label>
+            </div>
+            <button type="submit" className="btn-primary mt-5">
+              Prepare correction email <ArrowRight className="h-4 w-4" />
+            </button>
+          </form>
         </div>
       </section>
     </div>

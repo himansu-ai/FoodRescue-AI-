@@ -152,3 +152,23 @@ if HAS_CHANNELS:
 
 # FastAPI AI Matching Microservice URL
 FASTAPI_URL = os.getenv("FASTAPI_URL", "http://127.0.0.1:8001").rstrip("/")
+
+# Frontend URL (used for password reset links)
+FRONTEND_URL = os.getenv("FRONTEND_URL", "http://localhost:5173").rstrip("/")
+
+# Password reset token validity (1 hour)
+PASSWORD_RESET_TIMEOUT = 3600
+
+# Email configuration: uses SMTP when EMAIL_HOST is set, otherwise logs emails to the console
+EMAIL_HOST = os.getenv("EMAIL_HOST", "").strip()
+if EMAIL_HOST:
+    EMAIL_BACKEND = "django.core.mail.backends.smtp.EmailBackend"
+    EMAIL_PORT = int(os.getenv("EMAIL_PORT", "587"))
+    EMAIL_USE_TLS = os.getenv("EMAIL_USE_TLS", "True").lower() in ("true", "1", "yes")
+    EMAIL_HOST_USER = os.getenv("EMAIL_HOST_USER", "")
+    EMAIL_HOST_PASSWORD = os.getenv("EMAIL_HOST_PASSWORD", "")
+else:
+    EMAIL_BACKEND = os.getenv(
+        "EMAIL_BACKEND", "django.core.mail.backends.console.EmailBackend"
+    )
+DEFAULT_FROM_EMAIL = os.getenv("DEFAULT_FROM_EMAIL", "FoodRescue <noreply@foodrescue.in>")

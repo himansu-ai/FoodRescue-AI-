@@ -1,5 +1,17 @@
 import { useEffect, useState } from "react";
-import { CheckCircle2, Clock, Crosshair, MapPin, PlusCircle, RefreshCw, Sparkles, Truck } from "lucide-react";
+import {
+  CheckCircle2,
+  Clock,
+  Crosshair,
+  Gift,
+  Inbox,
+  MapPin,
+  Package,
+  PlusCircle,
+  RefreshCw,
+  Sparkles,
+  Truck,
+} from "lucide-react";
 import api from "../api/client";
 import { useAuth } from "../context/AuthContext";
 import LiveMap from "../components/LiveMap";
@@ -148,25 +160,29 @@ export default function DonorDashboard() {
   };
 
   return (
-    <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8">
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <span className="text-xs font-bold uppercase tracking-wider text-brand-600">Donor Dashboard</span>
-          <h1 className="text-2xl font-extrabold text-slate-900">
-            {profile?.organization_name || user?.full_name}
-          </h1>
+    <div className="dashboard-shell">
+      <div className="dashboard-hero">
+        <div className="absolute -right-8 -top-20 h-56 w-56 rounded-full bg-lime-300/20 blur-3xl" />
+        <div className="relative flex flex-wrap items-center justify-between gap-5">
+          <div>
+            <span className="text-xs font-bold uppercase tracking-[0.2em] text-emerald-200">Donor workspace</span>
+            <h1 className="mt-2 text-3xl font-extrabold tracking-tight sm:text-4xl">
+              {profile?.organization_name || user?.full_name}
+            </h1>
+            <p className="mt-2 text-sm text-white/75">Share surplus food and follow each rescue in one place.</p>
+          </div>
+          <button onClick={() => setTab("create")} className="inline-flex items-center gap-2 rounded-xl bg-amber-300 px-5 py-3 text-sm font-bold text-slate-900 shadow-lg transition hover:bg-amber-200">
+            <PlusCircle className="h-4 w-4" /> Post a donation
+          </button>
         </div>
-        <button onClick={() => setTab("create")} className="btn-primary">
-          <PlusCircle className="h-4 w-4" /> Donate Surplus Food
-        </button>
       </div>
 
       {/* Quick KPIs */}
-      <div className="mt-6 grid grid-cols-2 gap-4 md:grid-cols-4">
-        <Kpi label="Total Donations" value={donations.length} />
-        <Kpi label="Packets Posted" value={donations.reduce((a, b) => a + b.quantity_packets, 0)} />
-        <Kpi label="Pending Requests" value={requests.filter((r) => r.status === "pending").length} />
-        <Kpi label="Active Deliveries" value={deliveries.filter((d) => d.status !== "delivered").length} />
+      <div className="mt-5 grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <Kpi label="Donations" value={donations.length} icon={Gift} />
+        <Kpi label="Packets shared" value={donations.reduce((a, b) => a + b.quantity_packets, 0)} icon={Package} />
+        <Kpi label="Waiting requests" value={requests.filter((r) => r.status === "pending").length} icon={Inbox} />
+        <Kpi label="Active deliveries" value={deliveries.filter((d) => d.status !== "delivered").length} icon={Truck} />
       </div>
 
       {banner && (
@@ -176,7 +192,7 @@ export default function DonorDashboard() {
       )}
 
       {/* Tabs */}
-      <div className="mt-6 flex flex-wrap gap-2 border-b border-slate-200 pb-3">
+      <div className="mt-6 flex flex-wrap gap-2 rounded-2xl bg-slate-100 p-1.5">
         {[
           { id: "donations", label: `My Donations (${donations.length})` },
           { id: "create", label: "Post Food" },
@@ -188,7 +204,7 @@ export default function DonorDashboard() {
             key={t.id}
             onClick={() => setTab(t.id)}
             className={`rounded-xl px-4 py-2 text-sm font-semibold transition ${
-              tab === t.id ? "bg-brand-600 text-white" : "bg-white text-slate-600 hover:bg-slate-100"
+              tab === t.id ? "bg-white text-slate-900 shadow-sm" : "text-slate-600 hover:bg-white/70"
             }`}
           >
             {t.label}
@@ -317,10 +333,6 @@ export default function DonorDashboard() {
               height="280px"
               onPickLocation={(pos) => setForm((f) => ({ ...f, ...pos }))}
             />
-            <div className="grid grid-cols-2 gap-2 text-xs text-slate-600">
-              <div className="rounded-lg bg-slate-50 px-3 py-2">Lat: <strong>{form.latitude}</strong></div>
-              <div className="rounded-lg bg-slate-50 px-3 py-2">Lng: <strong>{form.longitude}</strong></div>
-            </div>
           </div>
         </form>
       )}
@@ -362,19 +374,10 @@ export default function DonorDashboard() {
                           <h3 className="mt-2 text-lg font-bold text-slate-900">{m.ngo_name}</h3>
                           <p className="text-xs text-slate-500">{m.ngo_address}</p>
                         </div>
-                        <div className="text-right">
-                          <div className="text-2xl font-black text-brand-600">{m.match_score}</div>
-                          <div className="text-[10px] font-semibold uppercase text-slate-400">Match Score</div>
-                        </div>
-                      </div>
-
-                      <p className="mt-3 rounded-xl bg-slate-50 p-3 text-xs text-slate-700">{m.reason}</p>
-
-                      <div className="mt-3 grid grid-cols-4 gap-2 text-center text-[11px]">
-                        <ScoreMini label="Dist" val={m.distance_score} />
-                        <ScoreMini label="Qty Fit" val={m.quantity_fit_score} />
-                        <ScoreMini label="Category" val={m.category_score} />
-                        <ScoreMini label="Urgency" val={m.urgency_score} />
+                              <div className="text-right">
+                                <div className="text-2xl font-black text-brand-600">{m.match_score}</div>
+                                <div className="text-[10px] font-semibold uppercase text-slate-400">Match score</div>
+                              </div>
                       </div>
 
                       <div className="mt-4 flex items-center justify-between">
@@ -450,7 +453,6 @@ export default function DonorDashboard() {
                     Volunteer:{" "}
                     <strong>{dl.volunteer_name ? `${dl.volunteer_name} (${dl.volunteer_vehicle})` : "Pending AI Assignment"}</strong>
                   </div>
-                  <p className="rounded-xl bg-slate-50 p-3 text-xs text-slate-700">{dl.assignment_reason}</p>
                 </div>
                 <div className="lg:col-span-6">
                   <LiveMap
@@ -483,20 +485,14 @@ export default function DonorDashboard() {
   );
 }
 
-function Kpi({ label, value }) {
+function Kpi({ label, value, icon: Icon }) {
   return (
-    <div className="card p-4">
-      <div className="text-2xl font-extrabold text-slate-900">{value}</div>
-      <div className="text-xs font-medium text-slate-500">{label}</div>
-    </div>
-  );
-}
-
-function ScoreMini({ label, val }) {
-  return (
-    <div className="rounded-lg bg-slate-100 px-2 py-1.5">
-      <div className="font-bold text-slate-800">{Math.round(Number(val || 0))}</div>
-      <div className="text-[10px] text-slate-500">{label}</div>
+    <div className="card flex items-center gap-3 p-4">
+      <div className="rounded-xl bg-emerald-50 p-2.5 text-emerald-700"><Icon className="h-5 w-5" /></div>
+      <div>
+        <div className="text-2xl font-extrabold text-slate-900">{value}</div>
+        <div className="text-xs font-medium text-slate-500">{label}</div>
+      </div>
     </div>
   );
 }

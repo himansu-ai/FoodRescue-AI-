@@ -4,8 +4,12 @@ import urllib.request
 from decimal import Decimal
 from asgiref.sync import async_to_sync
 from django.conf import settings
+from django.contrib.auth.tokens import PasswordResetTokenGenerator
+from django.core.mail import send_mail
 from django.db import transaction
 from django.utils import timezone
+from django.utils.encoding import force_bytes
+from django.utils.http import urlsafe_base64_encode
 
 try:
     from channels.layers import get_channel_layer
@@ -80,6 +84,52 @@ def broadcast_event(group_name, event):
         async_to_sync(channel_layer.group_send)(group_name, event)
     except Exception:
         pass
+
+
+class EmailVerificationTokenGenerator(PasswordResetTokenGenerator):
+    """Signed single-use token invalidated once user.is_email_verified changes."""
+
+    def _make_hash_value(self, user, timestamp):
+        return f"{user.pk}{user.is_email_verified}{user.email}{timestamp}"
+
+
+email_verification_token_generator = EmailVerificationTokenGenerator()
+
+
+def send_verification_email(user):
+    uid = urlsafe_base64_encode(force_bytes(user.pk))
+    token = email_verification_token_generator.make_token(user)
+    verify_link = f"{settings.FRONTEND_URL}/verify-email?uid={uid}&token={token}"
+    send_mail(
+        subject="Verify your FoodRescue email address",
+        message=(
+            f"Hi {user.full_name or user.username},\n\n"
+            "Welcome to FoodRescue! Please verify your email address to activate your account.\n"
+            "Click the link below (valid for 1 hour):\n\n"
+            f"{verify_link}\n\n"
+            "If you did not create this account, you can safely ignore this email."
+        ),
+        from_email=settings.DEFAULT_FROM_EMAIL,
+        recipient_list=[user.email],
+        fail_silently=False,
+    )
+    return verify_link
+
+
+def broadcast_live_update(entity, action="updated", entity_id=None):
+    """Notify all connected clients that database state changed so views refetch immediately."""
+    broadcast_event(
+        "live_updates",
+        {
+            "type": "data_update",
+            "payload": {
+                "entity": entity,
+                "action": action,
+                "entity_id": entity_id,
+                "timestamp": timezone.now().isoformat(),
+            },
+        },
+    )
 
 
 def _local_ngo_fallback(donation, ngos):

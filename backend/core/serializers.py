@@ -1,5 +1,8 @@
+from django.contrib.auth.password_validation import validate_password
+from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import transaction
 from rest_framework import serializers
+from rest_framework.exceptions import APIException
 from rest_framework_simplejwt.serializers import TokenObtainPairSerializer
 
 from .models import (
@@ -17,7 +20,27 @@ from .models import (
 )
 
 
+class EmailNotVerifiedError(APIException):
+    status_code = 403
+    default_detail = "Please verify your email address before signing in."
+    default_code = "email_not_verified"
+
+    def __init__(self, email=""):
+        self.payload = {
+            "detail": "Please verify your email address before signing in.",
+            "code": "email_not_verified",
+            "email": email,
+        }
+        super().__init__(detail=self.payload)
+
+
 class CustomTokenObtainPairSerializer(TokenObtainPairSerializer):
+    email = serializers.EmailField(required=False, write_only=True)
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields[self.username_field].required = False
+
     @classmethod
     def get_token(cls, user):
         token = super().get_token(user)
@@ -26,9 +49,50 @@ class CustomTokenObtainPairSerializer(TokenObtainPairSerializer):
         return token
 
     def validate(self, attrs):
+        identifier = (attrs.get(self.username_field) or attrs.get("email") or "").strip()
+        if not identifier:
+            raise serializers.ValidationError(
+                {"detail": "Please enter your username or email."}
+            )
+
+        user_by_username = User.objects.filter(**{self.username_field: identifier}).first()
+        if not user_by_username:
+            user_by_email = User.objects.filter(email__iexact=identifier).first()
+            if user_by_email:
+                identifier = getattr(user_by_email, self.username_field)
+
+        attrs[self.username_field] = identifier
         data = super().validate(attrs)
+        if not self.user.is_email_verified:
+            raise EmailNotVerifiedError(email=self.user.email)
         data["user"] = UserSerializer(self.user).data
         return data
+
+
+class ForgotPasswordSerializer(serializers.Serializer):
+    email = serializers.EmailField()
+
+
+class ResetPasswordSerializer(serializers.Serializer):
+    uid = serializers.CharField()
+    token = serializers.CharField()
+    new_password = serializers.CharField(write_only=True, min_length=6)
+
+    def validate_new_password(self, value):
+        try:
+            validate_password(value)
+        except DjangoValidationError as exc:
+            raise serializers.ValidationError(list(exc.messages))
+        return value
+
+
+class VerifyEmailSerializer(serializers.Serializer):
+    uid = serializers.CharField()
+    token = serializers.CharField()
+
+
+class ResendVerificationSerializer(serializers.Serializer):
+    email = serializers.EmailField()
 
 
 class DonorProfileSerializer(serializers.ModelSerializer):
@@ -104,12 +168,97 @@ class UserSerializer(serializers.ModelSerializer):
             "full_name",
             "phone",
             "role",
+            "is_email_verified",
             "is_verified",
             "date_joined",
             "donor_profile",
             "ngo_profile",
             "volunteer_profile",
         ]
+
+
+ADMIN_PROFILE_FIELDS = {
+    "donor": ("organization_name", "donor_type", "address", "city", "pincode", "fssai_license"),
+    "ngo": (
+        "organization_name",
+        "registration_number",
+        "description",
+        "address",
+        "city",
+        "pincode",
+        "required_quantity",
+        "serving_capacity",
+        "is_accepting_donations",
+    ),
+    "volunteer": ("vehicle_type", "vehicle_number", "city", "availability_status"),
+}
+
+
+class AdminUserUpdateSerializer(serializers.Serializer):
+    full_name = serializers.CharField(max_length=150, required=False)
+    email = serializers.EmailField(required=False)
+    phone = serializers.CharField(max_length=20, required=False, allow_blank=True)
+    organization_name = serializers.CharField(max_length=200, required=False)
+    donor_type = serializers.ChoiceField(
+        choices=Donor.DONOR_TYPE_CHOICES, required=False
+    )
+    fssai_license = serializers.CharField(max_length=100, required=False, allow_blank=True)
+    registration_number = serializers.CharField(max_length=100, required=False, allow_blank=True)
+    description = serializers.CharField(required=False, allow_blank=True)
+    address = serializers.CharField(required=False)
+    city = serializers.CharField(max_length=100, required=False)
+    pincode = serializers.CharField(max_length=12, required=False, allow_blank=True)
+    required_quantity = serializers.IntegerField(required=False, min_value=1)
+    serving_capacity = serializers.IntegerField(required=False, min_value=1)
+    is_accepting_donations = serializers.BooleanField(required=False)
+    vehicle_type = serializers.ChoiceField(
+        choices=Volunteer.VEHICLE_CHOICES, required=False
+    )
+    vehicle_number = serializers.CharField(max_length=40, required=False, allow_blank=True)
+    availability_status = serializers.ChoiceField(
+        choices=Volunteer.STATUS_CHOICES, required=False
+    )
+
+    @transaction.atomic
+    def update(self, instance, validated_data):
+        account_fields = ("full_name", "email", "phone")
+        changed_account_fields = []
+        for field in account_fields:
+            if field in validated_data:
+                setattr(instance, field, validated_data.pop(field))
+                changed_account_fields.append(field)
+        if changed_account_fields:
+            instance.save(update_fields=changed_account_fields)
+
+        profile = getattr(instance, f"{instance.role}_profile", None)
+        if profile:
+            fields = ADMIN_PROFILE_FIELDS.get(instance.role, ())
+            changed_fields = []
+            for field in fields:
+                if field in validated_data:
+                    setattr(profile, field, validated_data[field])
+                    changed_fields.append(field)
+            if changed_fields:
+                profile.save(update_fields=changed_fields)
+        return instance
+
+    def validate_email(self, value):
+        users = User.objects.filter(email__iexact=value).exclude(pk=self.instance.pk)
+        if users.exists():
+            raise serializers.ValidationError("Email is already registered.")
+        return value
+
+    def validate(self, attrs):
+        profile_fields = set(ADMIN_PROFILE_FIELDS.get(self.instance.role, ()))
+        allowed_fields = {"full_name", "email", "phone"} | profile_fields
+        invalid_fields = set(self.initial_data) - allowed_fields
+        if invalid_fields:
+            raise serializers.ValidationError(
+                {field: "This field cannot be updated for this account." for field in invalid_fields}
+            )
+        if profile_fields.intersection(attrs) and not hasattr(self.instance, f"{self.instance.role}_profile"):
+            raise serializers.ValidationError({"detail": "This user does not have a profile to update."})
+        return attrs
 
 
 class RegisterSerializer(serializers.Serializer):
@@ -152,7 +301,7 @@ class RegisterSerializer(serializers.Serializer):
         return value
 
     def validate_email(self, value):
-        if User.objects.filter(email=value).exists():
+        if User.objects.filter(email__iexact=value).exists():
             raise serializers.ValidationError("Email is already registered.")
         return value
 
@@ -166,8 +315,9 @@ class RegisterSerializer(serializers.Serializer):
             full_name=validated_data["full_name"],
             phone=validated_data.get("phone", ""),
             role=role,
-            # Auto-verify in demo-friendly mode so new accounts can immediately test matching;
-            # Admin can still toggle verification status from Admin Dashboard.
+            # New public signups must verify their email address before signing in.
+            is_email_verified=False,
+            # Auto-approve org profile in demo-friendly mode; Admin can still toggle from Admin Dashboard.
             is_verified=True,
         )
 

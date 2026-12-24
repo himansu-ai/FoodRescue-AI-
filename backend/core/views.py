@@ -1,9 +1,13 @@
 import urllib.request
 from datetime import timedelta
 from django.conf import settings
+from django.contrib.auth.tokens import default_token_generator
+from django.core.mail import send_mail
 from django.db.models import Sum
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
+from django.utils.encoding import force_bytes, force_str
+from django.utils.http import urlsafe_base64_decode, urlsafe_base64_encode
 from rest_framework import permissions, status
 from rest_framework.decorators import api_view, permission_classes
 from rest_framework.response import Response
@@ -25,15 +29,21 @@ from .models import (
 from .permissions import IsAdminUserRole, IsDonor, IsNGO, IsVolunteer
 from .serializers import (
     CustomTokenObtainPairSerializer,
+    AdminUserUpdateSerializer,
     DeliverySerializer,
+    EmailNotVerifiedError,
     FeedbackSerializer,
     FoodDonationSerializer,
     FoodMatchSerializer,
     FoodRequestSerializer,
+    ForgotPasswordSerializer,
     NGOProfileSerializer,
     NotificationSerializer,
     RegisterSerializer,
+    ResendVerificationSerializer,
+    ResetPasswordSerializer,
     UserSerializer,
+    VerifyEmailSerializer,
     VolunteerLocationSerializer,
     VolunteerProfileSerializer,
 )
@@ -41,12 +51,87 @@ from .services import (
     auto_assign_delivery,
     broadcast_event,
     create_notification,
+    email_verification_token_generator,
     run_ai_ngo_matching,
+    send_verification_email,
 )
 
 
 class LoginView(TokenObtainPairView):
     serializer_class = CustomTokenObtainPairSerializer
+
+    def post(self, request, *args, **kwargs):
+        try:
+            return super().post(request, *args, **kwargs)
+        except EmailNotVerifiedError as exc:
+            return Response(exc.payload, status=status.HTTP_403_FORBIDDEN)
+
+
+@api_view(["POST"])
+@permission_classes([permissions.AllowAny])
+def forgot_password_view(request):
+    serializer = ForgotPasswordSerializer(data=request.data)
+    serializer.is_valid(raise_exception=True)
+    email = serializer.validated_data["email"].strip()
+
+    user = User.objects.filter(email__iexact=email, is_active=True).first()
+    if user:
+        uid = urlsafe_base64_encode(force_bytes(user.pk))
+        token = default_token_generator.make_token(user)
+        reset_link = f"{settings.FRONTEND_URL}/reset-password?uid={uid}&token={token}"
+        send_mail(
+            subject="Reset your FoodRescue password",
+            message=(
+                f"Hi {user.full_name or user.username},\n\n"
+                "We received a request to reset your FoodRescue password.\n"
+                "Click the link below to set a new password (valid for 1 hour):\n\n"
+                f"{reset_link}\n\n"
+                "If you did not request this, you can safely ignore this email."
+            ),
+            from_email=settings.DEFAULT_FROM_EMAIL,
+            recipient_list=[user.email],
+            fail_silently=False,
+        )
+
+    return Response(
+        {
+            "detail": "If an account exists with that email, a password reset link has been sent."
+        },
+        status=status.HTTP_200_OK,
+    )
+
+
+@api_view(["POST"])
+@permission_classes([permissions.AllowAny])
+def reset_password_view(request):
+    serializer = ResetPasswordSerializer(data=request.data)
+    serializer.is_valid(raise_exception=True)
+
+    uid = serializer.validated_data["uid"]
+    token = serializer.validated_data["token"]
+    new_password = serializer.validated_data["new_password"]
+
+    try:
+        user_id = force_str(urlsafe_base64_decode(uid))
+        user = User.objects.get(pk=user_id, is_active=True)
+    except (TypeError, ValueError, OverflowError, User.DoesNotExist):
+        return Response(
+            {"detail": "This password reset link is invalid or has expired."},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+
+    if not default_token_generator.check_token(user, token):
+        return Response(
+            {"detail": "This password reset link is invalid or has expired."},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+
+    user.set_password(new_password)
+    user.save(update_fields=["password"])
+    return Response(
+        {"detail": "Password has been reset successfully. You can now sign in."},
+        status=status.HTTP_200_OK,
+    )
 
 
 @api_view(["GET"])
@@ -71,16 +156,75 @@ def health_check(request):
 
 @api_view(["POST"])
 @permission_classes([permissions.AllowAny])
+def verify_email_view(request):
+    serializer = VerifyEmailSerializer(data=request.data)
+    serializer.is_valid(raise_exception=True)
+
+    uid = serializer.validated_data["uid"]
+    token = serializer.validated_data["token"]
+
+    try:
+        user_id = force_str(urlsafe_base64_decode(uid))
+        user = User.objects.get(pk=user_id, is_active=True)
+    except (TypeError, ValueError, OverflowError, User.DoesNotExist):
+        return Response(
+            {"detail": "This verification link is invalid or has expired."},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+
+    if user.is_email_verified:
+        return Response(
+            {"detail": "Your email is already verified. You can sign in now."},
+            status=status.HTTP_200_OK,
+        )
+
+    if not email_verification_token_generator.check_token(user, token):
+        return Response(
+            {"detail": "This verification link is invalid or has expired."},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+
+    user.is_email_verified = True
+    user.save(update_fields=["is_email_verified"])
+    return Response(
+        {"detail": "Email verified successfully! You can now sign in."},
+        status=status.HTTP_200_OK,
+    )
+
+
+@api_view(["POST"])
+@permission_classes([permissions.AllowAny])
+def resend_verification_view(request):
+    serializer = ResendVerificationSerializer(data=request.data)
+    serializer.is_valid(raise_exception=True)
+    email = serializer.validated_data["email"].strip()
+
+    user = User.objects.filter(
+        email__iexact=email, is_active=True, is_email_verified=False
+    ).first()
+    if user:
+        send_verification_email(user)
+
+    return Response(
+        {
+            "detail": "If an unverified account exists with that email, a new verification link has been sent."
+        },
+        status=status.HTTP_200_OK,
+    )
+
+
+@api_view(["POST"])
+@permission_classes([permissions.AllowAny])
 def register_view(request):
     serializer = RegisterSerializer(data=request.data)
     serializer.is_valid(raise_exception=True)
     user = serializer.save()
-    token_data = CustomTokenObtainPairSerializer.get_token(user)
+    send_verification_email(user)
     return Response(
         {
-            "user": UserSerializer(user).data,
-            "access": str(token_data.access_token),
-            "refresh": str(token_data),
+            "requires_email_verification": True,
+            "email": user.email,
+            "detail": "Account created! Please check your email to verify your address before signing in.",
         },
         status=status.HTTP_201_CREATED,
     )
@@ -717,6 +861,38 @@ def admin_analytics_view(request):
 def admin_users_view(request):
     users = User.objects.select_related("donor_profile", "ngo_profile", "volunteer_profile").order_by("-date_joined")
     return Response(UserSerializer(users, many=True).data)
+
+
+@api_view(["PATCH", "DELETE"])
+@permission_classes([IsAdminUserRole])
+def admin_update_user_view(request, pk):
+    user = get_object_or_404(
+        User.objects.select_related("donor_profile", "ngo_profile", "volunteer_profile"),
+        pk=pk,
+    )
+    if request.method == "DELETE":
+        if user.pk == request.user.pk or user.role == "admin":
+            return Response(
+                {"detail": "Admin accounts cannot be deleted."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        label = user.full_name or user.username
+        role = user.role
+        deleted_id = user.pk
+        user.delete()
+        return Response(
+            {
+                "id": deleted_id,
+                "detail": f"Deleted {role} account '{label}' successfully.",
+            },
+            status=status.HTTP_200_OK,
+        )
+
+    serializer = AdminUserUpdateSerializer(user, data=request.data, partial=True)
+    serializer.is_valid(raise_exception=True)
+    serializer.save()
+    user.refresh_from_db()
+    return Response(UserSerializer(user).data)
 
 
 @api_view(["PATCH"])

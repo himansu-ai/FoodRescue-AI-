@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { CheckCircle2, Navigation, Radio, Route } from "lucide-react";
+import { Award, CheckCircle2, Navigation, PackageCheck, Radio, Truck } from "lucide-react";
 import api, { googleMapsNavUrl } from "../api/client";
 import { useAuth } from "../context/AuthContext";
 import { useGeolocation } from "../hooks/useGeolocation";
@@ -63,24 +63,6 @@ export default function VolunteerDashboard() {
     }
   };
 
-  const simulateMove = async () => {
-    if (!activeDelivery) return;
-    const curLat = Number(profile?.current_latitude || activeDelivery.pickup_latitude);
-    const curLng = Number(profile?.current_longitude || activeDelivery.pickup_longitude);
-    const targetLat = ["assigned", "heading_to_pickup"].includes(activeDelivery.status)
-      ? Number(activeDelivery.pickup_latitude)
-      : Number(activeDelivery.delivery_latitude);
-    const targetLng = ["assigned", "heading_to_pickup"].includes(activeDelivery.status)
-      ? Number(activeDelivery.pickup_longitude)
-      : Number(activeDelivery.delivery_longitude);
-
-    const nextLat = Number((curLat + (targetLat - curLat) * 0.45).toFixed(6));
-    const nextLng = Number((curLng + (targetLng - curLng) * 0.45).toFixed(6));
-    await pushLocation({ latitude: nextLat, longitude: nextLng, accuracy_meters: 8 });
-    setBanner(`Simulated live GPS update pushed to WebSocket: (${nextLat}, ${nextLng})`);
-    await loadDeliveries();
-  };
-
   const updateStatus = async (deliveryId, newStatus) => {
     const formData = new FormData();
     formData.append("status", newStatus);
@@ -97,41 +79,49 @@ export default function VolunteerDashboard() {
   const currentLng = coords?.longitude ?? Number(profile?.current_longitude || 85.8245);
 
   return (
-    <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8">
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <span className="text-xs font-bold uppercase tracking-wider text-amber-600">
-            Volunteer Dashboard (Live GPS)
-          </span>
-          <h1 className="text-2xl font-extrabold text-slate-900">{user?.full_name}</h1>
-          <div className="mt-1 flex items-center gap-2 text-xs text-slate-600">
-            <StatusBadge status={profile?.availability_status || "offline"} />
-            <span>Completed: <strong>{profile?.completed_deliveries || 0}</strong></span>
-            <span>Rating: <strong>{profile?.rating || "5.0"}</strong>/5</span>
+    <div className="dashboard-shell">
+      <div className="dashboard-hero">
+        <div className="absolute -right-8 -top-20 h-56 w-56 rounded-full bg-amber-300/20 blur-3xl" />
+        <div className="relative flex flex-wrap items-center justify-between gap-5">
+          <div>
+            <span className="text-xs font-bold uppercase tracking-[0.2em] text-amber-200">Volunteer workspace</span>
+            <h1 className="mt-2 text-3xl font-extrabold tracking-tight sm:text-4xl">{user?.full_name}</h1>
+            <div className="mt-3 flex items-center gap-2">
+              <span className="rounded-full border border-white/20 bg-white/10 px-3 py-1 text-xs font-semibold capitalize text-white">
+                {profile?.availability_status || "offline"}
+              </span>
+              <span className="text-xs text-white/70">{tracking ? "GPS is sharing your location" : "GPS sharing is off"}</span>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap gap-2">
+            <button
+              onClick={() => setTrackingOn((v) => !v)}
+              className={`inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold shadow-sm transition ${
+                trackingOn ? "bg-emerald-500 text-white hover:bg-emerald-400" : "border border-white/25 bg-white/10 text-white hover:bg-white/20"
+              }`}
+            >
+              <Radio className={`h-4 w-4 ${tracking ? "animate-pulse" : ""}`} />
+              {trackingOn ? "GPS on" : "Start GPS"}
+            </button>
+            {profile?.availability_status !== "busy" && (
+              <button
+                onClick={() =>
+                  toggleAvailability(profile?.availability_status === "available" ? "offline" : "available")
+                }
+                className="rounded-xl border border-white/25 bg-white/10 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-white/20"
+              >
+                Set {profile?.availability_status === "available" ? "offline" : "available"}
+              </button>
+            )}
           </div>
         </div>
+      </div>
 
-        <div className="flex flex-wrap gap-2">
-          <button
-            onClick={() => setTrackingOn((v) => !v)}
-            className={`inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold shadow-sm transition ${
-              trackingOn ? "bg-emerald-600 text-white" : "border border-slate-300 bg-white text-slate-700"
-            }`}
-          >
-            <Radio className={`h-4 w-4 ${tracking ? "animate-pulse" : ""}`} />
-            {trackingOn ? "Live GPS Streaming ON" : "Start Live GPS"}
-          </button>
-          {profile?.availability_status !== "busy" && (
-            <button
-              onClick={() =>
-                toggleAvailability(profile?.availability_status === "available" ? "offline" : "available")
-              }
-              className="btn-secondary"
-            >
-              Set {profile?.availability_status === "available" ? "Offline" : "Available"}
-            </button>
-          )}
-        </div>
+      <div className="mt-5 grid grid-cols-2 gap-3 lg:grid-cols-3">
+        <VolunteerKpi label="Completed deliveries" value={profile?.completed_deliveries || 0} icon={PackageCheck} />
+        <VolunteerKpi label="Active assignment" value={activeDelivery ? 1 : 0} icon={Truck} />
+        <VolunteerKpi label="Rating" value={`${profile?.rating || "5.0"}/5`} icon={Award} />
       </div>
 
       {gpsError && (
@@ -168,16 +158,12 @@ export default function VolunteerDashboard() {
               <div className="flex items-center gap-2">
                 <span className="font-mono text-xs font-bold text-indigo-700">{activeDelivery.tracking_code}</span>
                 <StatusBadge status={activeDelivery.status} />
-                <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-800">
-                  AI AUTO-ASSIGNED
-                </span>
               </div>
 
               <div>
                 <h3 className="text-xl font-extrabold text-slate-900">
                   {activeDelivery.food_name} ({activeDelivery.quantity_packets} {activeDelivery.unit_label})
                 </h3>
-                <p className="mt-1 text-xs text-slate-500">{activeDelivery.assignment_reason}</p>
               </div>
 
               <div className="grid gap-3 sm:grid-cols-2">
@@ -231,9 +217,6 @@ export default function VolunteerDashboard() {
                     {st.label}
                   </button>
                 ))}
-                <button onClick={simulateMove} className="btn-secondary !border-amber-300 !bg-amber-50 !py-2 !text-xs !text-amber-800">
-                  <Route className="h-3.5 w-3.5" /> Simulate GPS Move (Demo)
-                </button>
               </div>
             </div>
 
@@ -279,6 +262,18 @@ export default function VolunteerDashboard() {
             </div>
           ))}
         </div>
+      </div>
+    </div>
+  );
+}
+
+function VolunteerKpi({ label, value, icon: Icon }) {
+  return (
+    <div className="card flex items-center gap-3 p-4">
+      <div className="rounded-xl bg-amber-50 p-2.5 text-amber-700"><Icon className="h-5 w-5" /></div>
+      <div>
+        <div className="text-2xl font-extrabold text-slate-900">{value}</div>
+        <div className="text-xs font-medium text-slate-500">{label}</div>
       </div>
     </div>
   );

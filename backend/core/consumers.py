@@ -84,3 +84,19 @@ class NotificationConsumer(AsyncWebsocketConsumer):
 
     async def notify_message(self, event):
         await self.send(text_data=json.dumps({"event": "notification", "data": event["payload"]}))
+
+
+class LiveUpdatesConsumer(AsyncWebsocketConsumer):
+    """Broadcasts platform-wide real-time data change events (new donations, requests, deliveries, stats)."""
+
+    group_name = "live_updates"
+
+    async def connect(self):
+        await self.channel_layer.group_add(self.group_name, self.channel_name)
+        await self.accept()
+
+    async def disconnect(self, close_code):
+        await self.channel_layer.group_discard(self.group_name, self.channel_name)
+
+    async def data_update(self, event):
+        await self.send(text_data=json.dumps({"event": "data_update", "data": event["payload"]}))
